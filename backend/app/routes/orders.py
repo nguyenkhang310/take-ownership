@@ -83,6 +83,16 @@ class CartItemIn(BaseModel):
     quantity: int = Field(ge=1)
 
 
+class QuoteItemIn(BaseModel):
+    # For quote any non-negative amount is accepted; stock is only reported.
+    product_id: str
+    quantity: int = Field(default=0, ge=0)
+
+
+class QuoteIn(BaseModel):
+    items: list[QuoteItemIn] = []
+
+
 class OrderIn(BaseModel):
     customer: Customer
     items: list[CartItemIn]
@@ -156,32 +166,38 @@ def _fetch_order(conn, code: str):
 
 
 def _check_items(conn, items: list[CartItemIn]):
-    """Prices and stock from the DB. Raises 400/404/409."""
+    """Prices and stock from the DB. Raises 400/404/409.
+
+    Quantities of the SAME product on several cart lines are merged BEFORE
+    the stock check, so {d04:2} + {d04:2} against stock 3 fails as one ask
+    of 4 instead of passing twice and driving the shelf negative.
+    """
     if not items:
         raise HTTPException(status_code=400, detail="Giỏ hàng trống")
 
-    t = table("products")
-    by_id = _load_products(conn, [item.product_id for item in items])
-    priced = []
+    merged: dict[str, int] = {}
     for item in items:
         if item.quantity < 1:
             raise HTTPException(status_code=400, detail="Số lượng phải từ 1")
-        row = by_id.get(item.product_id)
+        merged[item.product_id] = merged.get(item.product_id, 0) + item.quantity
+
+    by_id = _load_products(conn, list(merged))
+    priced = []
+    for product_id, quantity in merged.items():
+        row = by_id.get(product_id)
         if row is None:
             raise HTTPException(
-                status_code=404, detail=f"Không tìm thấy sản phẩm {item.product_id}"
+                status_code=404, detail=f"Không tìm thấy sản phẩm {product_id}"
             )
-        err = stock_error(
-            row["name"], item.quantity, row["stock"]
-        )
+        err = stock_error(row["name"], quantity, row["stock"])
         if err:
             raise HTTPException(status_code=409, detail=err)
         priced.append({
-            "product_id": item.product_id,
+            "product_id": product_id,
             "name": row["name"],
             "image": _image_url(row["image"]),
             "unit_price": row["price"],
-            "quantity": item.quantity,
+            "quantity": quantity,
             "stock": row["stock"],
         })
     return priced
@@ -197,28 +213,23 @@ def _image_url(image) -> str | None:
 # ------------------------------------------------------------------ routes
 
 @router.post("/cart/quote")
-def quote(body: dict) -> dict:
-    raw_items = body.get("items") or []
-    clean = [
-        {"product_id": it.get("product_id"), "quantity": int(it.get("quantity", 0) or 0)}
-        for it in raw_items
-    ]
-    ids = [it["product_id"] for it in clean if it["product_id"]]
+def quote(body: QuoteIn) -> dict:
     with get_engine().connect() as conn:
-        found = _load_products(conn, ids)
+        ids = [it.product_id for it in body.items]
+        found = _load_products(conn, [i for i in ids if i])
         priced, missing = [], []
-        for it in clean:
-            row = found.get(it["product_id"])
+        for it in body.items:
+            row = found.get(it.product_id)
             if row is None:
-                if it["product_id"]:
-                    missing.append(it["product_id"])
+                if it.product_id:
+                    missing.append(it.product_id)
                 continue
             priced.append({
-                "product_id": it["product_id"],
+                "product_id": it.product_id,
                 "name": row["name"],
                 "image": _image_url(row["image"]),
                 "unit_price": row["price"],
-                "quantity": it["quantity"],
+                "quantity": it.quantity,
                 "stock": row["stock"],
             })
     result = compute_quote(priced)
@@ -261,11 +272,24 @@ def create_order(body: OrderIn) -> dict:
                 unit_price=p["unit_price"],
                 quantity=p["quantity"],
             ))
-            conn.execute(
+            # Second guard: the UPDATE only lands while the shelf still has
+            # enough. rowcount 0 means a race took the stock; 409 rolls the
+            # whole transaction back (order + every stock change so far).
+            res = conn.execute(
                 sa.update(t_products)
                 .where(t_products.c.id == p["product_id"])
+                .where(t_products.c.stock >= p["quantity"])
                 .values(stock=t_products.c.stock - p["quantity"])
             )
+            if res.rowcount == 0:
+                fresh = conn.execute(
+                    sa.select(t_products.c.stock)
+                    .where(t_products.c.id == p["product_id"])
+                ).scalar()
+                raise HTTPException(
+                    status_code=409,
+                    detail=stock_error(p["name"], p["quantity"], fresh or 0),
+                )
 
         row = conn.execute(
             sa.select(t_orders).where(t_orders.c.code == code)

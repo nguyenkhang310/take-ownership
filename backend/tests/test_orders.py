@@ -33,6 +33,28 @@ class TestBuyFailures:
         assert res.status_code == 409
         assert _stock(client, "d04") == 3  # untouched
 
+    def test_duplicate_lines_merge_before_stock_check(self, client):
+        # {d04: 2} + {d04: 2} asks for 4 in total against stock 3.
+        res = _post_order(client, [
+            {"product_id": "d04", "quantity": 2},
+            {"product_id": "d04", "quantity": 2},
+        ])
+        assert res.status_code == 409
+        assert "chỉ còn 3" in res.json()["detail"]
+        assert _stock(client, "d04") == 3  # untouched
+
+    def test_duplicate_lines_valid_merge_into_one(self, client):
+        res = _post_order(client, [
+            {"product_id": "d05", "quantity": 1},
+            {"product_id": "d05", "quantity": 1},
+        ])
+        assert res.status_code == 201
+        order = res.json()
+        assert len(order["lines"]) == 1
+        assert order["lines"][0]["quantity"] == 2
+        assert order["subtotal"] == 4_900_000 * 2
+        assert _stock(client, "d05") == 6
+
     def test_unknown_product_returns_404(self, client):
         res = _post_order(client, [{"product_id": "d99", "quantity": 1}])
         assert res.status_code == 404
@@ -157,6 +179,23 @@ class TestQuote:
         })
         assert res.json()["missing"] == ["d99"]
         assert res.json()["subtotal"] == 0
+
+    def test_quote_rejects_bad_quantity_type(self, client):
+        res = client.post("/api/cart/quote", json={
+            "items": [{"product_id": "d09", "quantity": "abc"}]
+        })
+        assert res.status_code == 422
+
+    def test_quote_rejects_negative_quantity(self, client):
+        res = client.post("/api/cart/quote", json={
+            "items": [{"product_id": "d09", "quantity": -1}]
+        })
+        assert res.status_code == 422
+
+    def test_quote_without_items_key(self, client):
+        res = client.post("/api/cart/quote", json={})
+        assert res.status_code == 200
+        assert res.json()["total"] == 0
 
 
 class TestAdminOverview:
