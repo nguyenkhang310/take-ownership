@@ -8,14 +8,27 @@ ROOT = Path(__file__).resolve().parents[2]
 # GEMINI_API_KEY and friends; values already in the environment win.
 load_dotenv(ROOT / ".env", override=False)
 
+from contextlib import asynccontextmanager  # noqa: E402
+
 from fastapi import FastAPI  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 
+from backend.app import chat_store  # noqa: E402
+from backend.app.db import init_db  # noqa: E402
 from backend.app.routes import admin, chat, meta, orders, products  # noqa: E402
 
 IMAGES_DIR = ROOT / "seed" / "images"
 
-app = FastAPI(title="Take Ownership")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # A fresh clone works without `npm run seed`: create tables, seed an empty catalog.
+    init_db()
+    chat_store.ensure_tables(chat_store.engine())
+    yield
+
+
+app = FastAPI(title="Take Ownership", lifespan=lifespan)
 
 
 @app.get("/api/health")

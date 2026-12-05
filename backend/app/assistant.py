@@ -6,7 +6,7 @@ back to plain product matching and computed figures.
 
 Configuration (in the repo-root .env, never committed):
   GEMINI_API_KEY   the key; empty means "use the fallback"
-  GEMINI_MODEL     optional, default gemini-flash-latest
+  GEMINI_MODEL     optional, default gemini-3.5-flash
 """
 
 import json
@@ -17,8 +17,8 @@ import unicodedata
 
 log = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "gemini-flash-latest"
-TIMEOUT_MS = 15_000
+DEFAULT_MODEL = "gemini-3.5-flash"
+TIMEOUT_MS = 12_000
 MAX_SUGGESTIONS = 3
 
 CATEGORY_WORDS = {
@@ -48,7 +48,9 @@ def _ask_gemini_json(system: str, prompt: str) -> dict | None:
         from google import genai
         from google.genai import types
 
-        client = genai.Client(api_key=_api_key(), http_options=types.HttpOptions(timeout=TIMEOUT_MS))
+        client = genai.Client(api_key=_api_key(), http_options=types.HttpOptions(
+            timeout=TIMEOUT_MS, retry_options=types.HttpRetryOptions(attempts=1)  # fail fast, then fallback
+        ))
         resp = client.models.generate_content(
             model=os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_MODEL,
             contents=prompt,

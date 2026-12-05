@@ -19,7 +19,10 @@ from backend.seed import reset_db  # noqa: E402
 
 @pytest.fixture
 def client():
-    """A test client on a freshly seeded database (10 products, no orders)."""
+    """A test client on a freshly seeded database (10 products, no orders, no chats)."""
     reset_db()
+    from backend.app import chat_store  # chat tables are not part of the shop seed
+
+    chat_store.metadata.drop_all(chat_store.engine())
     with TestClient(app) as c:
         yield c
