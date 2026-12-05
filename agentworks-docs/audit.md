@@ -68,3 +68,27 @@ nhưng mà này bạn làm giúp tôi luôn được không tại vì tôi với
 **Context**: DEFINE complete, DELIVER - Implementation starts
 
 ---
+
+## Implementation: chat assistant extra
+**Timestamp**: 2026-12-05T03:40:00Z
+**User Message**: "bây giờ làm một cái mini, trong đó trợ lý chat hỗ trợ khách hàng dùng api key của gemini, gợi ý các sản phẩm của web, rồi làm thêm live chat control, hỗ trợ người bán ở trang quản lý, luôn, hiện chỉ làm backend thôi, frontend dựng đại rồi bạn tôi sẽ dựng lại frontend sau, tạo file env để tôi dán key gemini vào và push file env example đó lên github với khong key trong đó bạn tôi sẽ push key sau"
+**Agent Reply**: "Built the chat assistant (Gemini with offline fallback), live chat control and seller assistant; .env is git-ignored, only .env.example with an empty key is committed."
+**Context**: DELIVER - Implementation (custom extra)
+
+---
+
+## Implementation: review and integration
+**Timestamp**: 2026-12-05T04:00:00Z
+**User Message**: "review check xem thạch có lỗi hay bug gì thì fix luôn nha đừng gửi thạch nữa" / "Việc đức có thiếu hay lỗi gì sau khi bạn review thì cứ sửa đi luôn nha, khỏi nhắn đức, mọi thứ backend phải hoàn thiện để nối cái frontend của khang,..... sửa xong bổ sung xong thì push lên github luôn nha khẩn trưởng"
+**Agent Reply**: "Reviewed BE-1 and BE-2. Fixed: init_db() now runs at app start-up; chat tables reset between tests; Gemini calls fail fast (12 s, no retries) then fall back. BE-2 had already fixed stock merging and the DB stock guard."
+**Context**: DELIVER - Implementation complete, Build and Verify starts
+
+---
+
+## Build and Verify
+**Timestamp**: 2026-12-05T04:05:00Z
+**User Message**: (none, lead verification)
+**Agent Reply**: "Backend: 87 pytest tests pass. Products API probed for 15 edge cases (validation, sort, search, image paths, id reuse), all correct. Chat verified end to end with a real Gemini key: correct recommendations, prompt injection ignored, takeover silences the AI. Frontend pages and the e2e test are pending the frontend member's push."
+**Context**: DELIVER - Build and Verify
+
+---
