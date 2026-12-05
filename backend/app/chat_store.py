@@ -55,7 +55,9 @@ def engine() -> sa.Engine:
 
 
 def ensure_tables(eng: sa.Engine) -> None:
-    metadata.create_all(eng, checkfirst=True)
+    with eng.begin() as conn:
+        db.transaction_lock(conn, db.METADATA_LOCK)
+        metadata.create_all(conn, checkfirst=True)
 
 
 def shop_table(eng: sa.Engine, name: str) -> sa.Table:

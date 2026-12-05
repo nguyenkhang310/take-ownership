@@ -39,7 +39,8 @@ def overview() -> dict:
             .order_by(t_products.c.stock, t_products.c.id)
         ).mappings().fetchall()
         return {
-            "revenue": revenue,
+            # PostgreSQL SUM(bigint) returns Decimal; keep the API's integer VND.
+            "revenue": int(revenue or 0),
             "order_count": order_count,
             "low_stock": [_product_dict(row, t_products) for row in rows],
         }

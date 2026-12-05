@@ -10,7 +10,7 @@ load_dotenv(ROOT / ".env", override=False)
 
 from contextlib import asynccontextmanager  # noqa: E402
 
-from fastapi import FastAPI  # noqa: E402
+from fastapi import FastAPI, HTTPException  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 
 from backend.app import chat_store  # noqa: E402
@@ -43,3 +43,13 @@ app.include_router(admin.router, prefix="/api")
 app.include_router(chat.router, prefix="/api")
 
 app.mount("/images", StaticFiles(directory=IMAGES_DIR), name="images")
+
+
+@app.get("/api/{path:path}", include_in_schema=False)
+def unknown_api(path: str):
+    raise HTTPException(status_code=404, detail="Không tìm thấy API")
+
+
+# Vercel promotes this build and the image mount to the CDN. React Router's
+# navigation URLs fall back to index.html while /api routes keep their priority.
+app.frontend("/", directory=ROOT / "frontend" / "dist", fallback="index.html", check_dir=False)

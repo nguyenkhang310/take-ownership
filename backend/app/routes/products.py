@@ -6,7 +6,7 @@ import sqlalchemy as sa
 from fastapi import APIRouter, HTTPException, Response, status
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
-from backend.app.db import engine, order_lines, products
+from backend.app.db import PRODUCT_ID_LOCK, engine, order_lines, products, transaction_lock
 from backend.app.routes.meta import list_images
 
 router = APIRouter()
@@ -68,7 +68,8 @@ def list_products(
 ) -> list[dict]:
     statement = sa.select(products)
     if q:
-        statement = statement.where(sa.func.casefold(products.c.name).contains(q.casefold(), autoescape=True))
+        folded = sa.func.casefold(products.c.name) if engine.dialect.name == "sqlite" else sa.func.lower(products.c.name)
+        statement = statement.where(folded.contains(q.casefold(), autoescape=True))
     if category is not None:
         statement = statement.where(products.c.category == category)
     if grade is not None:
@@ -106,6 +107,10 @@ def create_product(product: ProductInput) -> dict:
         .returning(*products.c)
     )
     with engine.begin() as conn:
+        if conn.dialect.name == "postgresql":
+            transaction_lock(conn, PRODUCT_ID_LOCK)
+            number = max(10, conn.scalar(sa.select(last_number)) or 0) + 1
+            statement = products.insert().values(id=f"d{number:02d}", **values).returning(*products.c)
         return dict(conn.execute(statement).mappings().one())
 
 

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "fastapi",
+  "installCommand": "npm ci --ignore-scripts",
+  "buildCommand": "npm run build -w frontend",
+  "regions": ["sin1"],
+  "functions": {
+    "backend/app/main.py": {
+      "maxDuration": 60,
+      "excludeFiles": "{node_modules/**,frontend/node_modules/**,frontend/src/**,frontend/tests/**,backend/tests/**,e2e/**,assets/**,agentworks-docs/**,.kiro/**,.env*}"
+    }
+  }
+}

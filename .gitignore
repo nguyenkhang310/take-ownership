@@ -10,3 +10,6 @@ playwright-report/
 
 # Local secrets: never commit
 .env
+.env.*
+!.env.example
+.vercel/

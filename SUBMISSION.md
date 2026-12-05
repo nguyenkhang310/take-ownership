@@ -32,5 +32,6 @@ http://localhost:5173 after `npm run dev` (API on http://localhost:8000).
 
 ## Extra setup steps
 
+- For Vercel hosting, follow [DEPLOYMENT.md](DEPLOYMENT.md): the repository includes the FastAPI/frontend build configuration and persistent PostgreSQL support. Local development still uses SQLite.
 - None required. `npm install`, `npm run seed`, `npm run dev`, `npm test` work as described in SETUP.md. The backend also creates and seeds the database on first start.
 - Optional, for the AI assistant: copy `.env.example` to `.env` and set `GEMINI_API_KEY` (free key from https://aistudio.google.com/apikey). `GEMINI_MODEL` is optional, default `gemini-3.6-flash`. Never commit `.env`.

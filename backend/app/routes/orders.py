@@ -155,11 +155,12 @@ def _order_dict(conn, row) -> dict:
     }
 
 
-def _fetch_order(conn, code: str):
+def _fetch_order(conn, code: str, *, lock: bool = False):
     t_orders = table("orders")
-    row = conn.execute(
-        sa.select(t_orders).where(t_orders.c.code == code)
-    ).mappings().fetchone()
+    statement = sa.select(t_orders).where(t_orders.c.code == code)
+    if lock:
+        statement = statement.with_for_update()
+    row = conn.execute(statement).mappings().fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng")
     return t_orders, row
@@ -242,6 +243,7 @@ def create_order(body: OrderIn) -> dict:
     t_orders, t_lines, t_products = table("orders"), table("order_lines"), table("products")
 
     with get_engine().begin() as conn:
+        db.transaction_lock(conn, db.ORDER_CODE_LOCK)
         priced = _check_items(conn, body.items)
 
         # The quote math (subtotal, shipping, total) lives in rules.py.
@@ -321,7 +323,7 @@ def update_status(code: str, body: StatusIn) -> dict:
     t_orders, t_lines, t_products = table("orders"), table("order_lines"), table("products")
 
     with get_engine().begin() as conn:
-        _, row = _fetch_order(conn, code)
+        _, row = _fetch_order(conn, code, lock=True)
         if row["status"] == "Cancelled":
             raise HTTPException(status_code=409, detail="Đơn hàng đã bị huỷ")
 

@@ -1,6 +1,9 @@
 {
   "name": "take-ownership",
   "private": true,
+  "engines": {
+    "node": "22.x"
+  },
   "workspaces": [
     "frontend"
   ],
