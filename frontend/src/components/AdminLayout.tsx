@@ -1,13 +1,16 @@
 import { ChevronDown, ExternalLink, LayoutDashboard, Package, Plus, ReceiptText } from './icons'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useOrders, useProducts } from '../api/hooks'
 import { LOW_STOCK } from '../lib/catalog'
 import { LogoMark } from './Logo'
+import ChatWidget from '../chat/ChatWidget'
 import { CartButton } from './CartButton'
 import { cx } from './ui'
 
 export function AdminLayout() {
+  const { pathname } = useLocation()
+  useEffect(() => { window.scrollTo({ top: 0 }) }, [pathname])
   const { data: orders = [] } = useOrders()
   const { data: products = [] } = useProducts()
   const newOrders = orders.filter((o) => o.status === 'New').length
@@ -100,7 +103,7 @@ export function AdminLayout() {
           </div>
         </main>
       </div>
-
+      <ChatWidget />
     </div>
   )
 }

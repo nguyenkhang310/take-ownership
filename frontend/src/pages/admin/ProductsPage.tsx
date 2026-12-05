@@ -20,7 +20,7 @@ const TAB_TEST: Record<Tab, (p: Product) => boolean> = {
 }
 
 export function ProductsPage() {
-  const { data: products = [], isLoading } = useProducts()
+  const { data: products = [], isLoading, error, refetch } = useProducts()
   const [params, setParams] = useSearchParams()
   const tab = (['all', 'in', 'low', 'out'].includes(params.get('tab') ?? '') ? params.get('tab') : 'all') as Tab
   const [query, setQuery] = useState('')
@@ -54,16 +54,18 @@ export function ProductsPage() {
           toggle(toDelete[0].id, false)
           setToDelete(null)
         },
+        onError: (e) => toast(e.message, "error"),
       })
       return
     }
     setBulkPending(true)
-    for (const p of toDelete) await api.deleteProduct(p.id)
-    await qc.invalidateQueries()
-    setBulkPending(false)
-    toast(`Đã xóa ${toDelete.length} sản phẩm`)
-    setSelected(new Set())
-    setToDelete(null)
+    try {
+      for (const p of toDelete) await api.deleteProduct(p.id)
+      toast(`Đã xóa ${toDelete.length} sản phẩm`)
+      setSelected(new Set())
+      setToDelete(null)
+    } catch (e) { toast((e as Error).message, "error") }
+    finally { await qc.invalidateQueries(); setBulkPending(false) }
   }
 
   return (
@@ -78,6 +80,7 @@ export function ProductsPage() {
         }
       />
 
+      {error && <p role="alert" className="mb-4 rounded-xl bg-raspberry-soft p-4 text-raspberry-ink">{error.message} <button type="button" onClick={() => void refetch()} className="underline">Thử lại</button></p>}
       <AdminCard>
         <Tabs<Tab>
           value={tab}

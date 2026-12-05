@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createBrowserRouter, RouterProvider } from 'react-router-dom'
 import { CartProvider } from './cart/CartContext'
@@ -6,18 +7,23 @@ import { StoreLayout } from './components/StoreLayout'
 import { ToastProvider } from './components/Toast'
 import { ButtonLink, EmptyState, Panel } from './components/ui'
 import { CartPage } from './pages/CartPage'
-import { CheckoutPage } from './pages/CheckoutPage'
 import { ConfirmationPage } from './pages/ConfirmationPage'
 import { CreditsPage } from './pages/CreditsPage'
 import { HomePage } from './pages/HomePage'
 import { OrderLookupPage } from './pages/OrderLookupPage'
 import { ProductPage } from './pages/ProductPage'
-import { OrdersPage } from './pages/admin/OrdersPage'
-import { OverviewPage } from './pages/admin/OverviewPage'
-import { ProductFormPage } from './pages/admin/ProductFormPage'
-import { ProductsPage } from './pages/admin/ProductsPage'
-import AdminChat from './chat/AdminChat'
+const AdminChat = lazy(() => import('./chat/AdminChat'))
 import { Compass } from './components/icons'
+
+const OverviewPage = lazy(() => import('./pages/admin/OverviewPage').then((module) => ({ default: module.OverviewPage })))
+
+const OrdersPage = lazy(() => import('./pages/admin/OrdersPage').then((module) => ({ default: module.OrdersPage })))
+
+const ProductFormPage = lazy(() => import('./pages/admin/ProductFormPage').then((module) => ({ default: module.ProductFormPage })))
+
+const ProductsPage = lazy(() => import('./pages/admin/ProductsPage').then((module) => ({ default: module.ProductsPage })))
+
+const CheckoutPage = lazy(() => import('./pages/CheckoutPage').then((module) => ({ default: module.CheckoutPage })))
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { refetchOnWindowFocus: true, staleTime: 5_000 } },
@@ -71,7 +77,7 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <CartProvider>
         <ToastProvider>
-          <RouterProvider router={router} />
+          <Suspense fallback={<div role="status" className="container-shop py-16 text-muted">Đang tải trang…</div>}><RouterProvider router={router} /></Suspense>
         </ToastProvider>
       </CartProvider>
     </QueryClientProvider>

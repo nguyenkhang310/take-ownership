@@ -1,80 +1,93 @@
-// Temporary customer chat bubble (Khang will restyle). Mount once: <ChatWidget />.
 import { useEffect, useRef, useState } from 'react'
-import { chatApi, vnd, type ChatMessage } from './chatApi'
+import { ApiError } from '../api'
+import { Chat, X } from '../components/icons'
+import { ChatMessages } from './ChatMessages'
+import { chatApi, type ChatMessage, type ChatState } from './chatApi'
 
 const KEY = 'to-chat-session'
+function storedId() { try { return localStorage.getItem(KEY) } catch { return null } }
 
 export default function ChatWidget() {
   const [open, setOpen] = useState(false)
-  const [sid, setSid] = useState<string | null>(() => localStorage.getItem(KEY))
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [text, setText] = useState('')
+  const [connecting, setConnecting] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState('')
+  const [mode, setMode] = useState<'ai' | 'human'>('ai')
+  const sid = useRef<string | null>(storedId())
   const lastId = useRef(0)
+  const log = useRef<HTMLDivElement>(null)
+  const sendingRef = useRef(false)
 
-  const merge = (incoming: ChatMessage[]) => {
-    if (!incoming.length) return
-    lastId.current = Math.max(lastId.current, ...incoming.map((m) => m.id))
-    setMessages((old) => [...old, ...incoming.filter((m) => !old.some((o) => o.id === m.id))])
+  function merge(state: ChatState) {
+    setMode(state.session.mode)
+    if (!state.messages.length) return
+    lastId.current = Math.max(lastId.current, ...state.messages.map((m) => m.id))
+    setMessages((old) => [...old, ...state.messages.filter((m) => !old.some((o) => o.id === m.id))].sort((a, b) => a.id - b.id))
   }
 
   useEffect(() => {
     if (!open) return
     let alive = true
+    let timer: ReturnType<typeof setInterval> | undefined
+    setConnecting(true)
+    setError('')
     const boot = async () => {
-      if (sid) {
-        try { merge((await chatApi.poll(sid)).messages); return } catch { localStorage.removeItem(KEY) }
+      let state: ChatState | undefined
+      if (sid.current) {
+        try { state = await chatApi.poll(sid.current, lastId.current) }
+        catch (e) { if (!(e instanceof ApiError) || e.status !== 404) throw e; sid.current = null }
       }
-      const s = await chatApi.start()
       if (!alive) return
-      localStorage.setItem(KEY, s.session.id)
-      setSid(s.session.id)
-      merge(s.messages)
+      if (!state) {
+        state = await chatApi.start()
+        if (!alive) return
+        sid.current = state.session.id
+        lastId.current = 0
+        setMessages([])
+        try { localStorage.setItem(KEY, state.session.id) } catch { /* In-memory session still works. */ }
+      }
+      merge(state)
+      timer = setInterval(() => {
+        if (sid.current) chatApi.poll(sid.current, lastId.current).then((next) => {
+          if (alive) { merge(next); setError('') }
+        }).catch((e: Error) => { if (alive) setError(e.message) })
+      }, 3000)
     }
-    boot().catch(() => {})
-    return () => { alive = false }
-  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+    void boot().catch((e: Error) => { if (alive) setError(e.message) })
+      .finally(() => { if (alive) setConnecting(false) })
+    return () => { alive = false; clearInterval(timer) }
+  }, [open])
 
-  useEffect(() => {
-    if (!open || !sid) return
-    const t = setInterval(() => { chatApi.poll(sid, lastId.current).then((s) => merge(s.messages)).catch(() => {}) }, 3000)
-    return () => clearInterval(t)
-  }, [open, sid])
-
-  const send = async () => {
-    if (!sid || !text.trim()) return
-    const body = text
-    setText('')
-    merge((await chatApi.send(sid, body)).messages)
+  useEffect(() => { if (log.current) log.current.scrollTop = log.current.scrollHeight }, [messages, open])
+  async function send() {
+    const body = text.trim()
+    if (!body || !sid.current || sendingRef.current || connecting) return
+    sendingRef.current = true
+    setSending(true); setError('')
+    try { merge(await chatApi.send(sid.current, body)); setText('') }
+    catch (e) { setError((e as Error).message) }
+    finally { sendingRef.current = false; setSending(false) }
   }
-
-  return (
-    <div style={{ position: 'fixed', right: 20, bottom: 20, zIndex: 50, fontFamily: 'inherit' }}>
-      {open && (
-        <div style={{ width: 340, height: 460, background: '#fff', borderRadius: 16, boxShadow: '0 8px 30px rgba(7,59,76,.2)', display: 'flex', flexDirection: 'column', marginBottom: 12 }}>
-          <div style={{ padding: 12, background: '#06D6A0', color: '#073B4C', borderRadius: '16px 16px 0 0', fontWeight: 600 }}>Hỗ trợ Take Ownership</div>
-          <div style={{ flex: 1, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {messages.map((m) => (
-              <div key={m.id} style={{ alignSelf: m.role === 'customer' ? 'flex-end' : 'flex-start', maxWidth: '85%' }}>
-                <div style={{ fontSize: 11, color: '#5b7884' }}>{m.role === 'customer' ? 'Bạn' : m.role === 'seller' ? 'Người bán' : 'Trợ lý'}</div>
-                <div style={{ background: m.role === 'customer' ? '#073B4C' : '#F0F4F5', color: m.role === 'customer' ? '#fff' : '#073B4C', padding: '8px 10px', borderRadius: 12 }}>{m.text}</div>
-                {m.products.map((p) => (
-                  <a key={p.id} href={`/products/${p.id}`} style={{ display: 'flex', gap: 8, marginTop: 6, padding: 6, background: '#F0F4F5', borderRadius: 10, color: '#073B4C', textDecoration: 'none' }}>
-                    {p.image && <img src={p.image} alt="" width={40} height={40} style={{ objectFit: 'cover', borderRadius: 6 }} />}
-                    <span style={{ fontSize: 13 }}>{p.name}<br /><b>{vnd(p.price)}</b></span>
-                  </a>
-                ))}
-              </div>
-            ))}
-          </div>
-          <form onSubmit={(e) => { e.preventDefault(); send().catch(() => {}) }} style={{ display: 'flex', gap: 6, padding: 10 }}>
-            <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Nhập câu hỏi" maxLength={1000} style={{ flex: 1, padding: 8, borderRadius: 8, border: '1px solid #CDD8DB' }} />
-            <button type="submit" style={{ background: '#06D6A0', color: '#073B4C', border: 0, borderRadius: 8, padding: '0 12px', fontWeight: 600 }}>Gửi</button>
-          </form>
-        </div>
-      )}
-      <button onClick={() => setOpen(!open)} style={{ float: 'right', background: '#073B4C', color: '#fff', border: 0, borderRadius: 24, padding: '12px 18px', fontWeight: 600 }}>
-        {open ? 'Đóng' : 'Hỏi trợ lý'}
-      </button>
-    </div>
-  )
+  return <div className="fixed bottom-5 right-5 z-50">
+    {open && <section aria-label="Hỗ trợ Take Ownership" className="mb-3 flex h-[500px] max-h-[75vh] w-[360px] max-w-[calc(100vw-40px)] flex-col overflow-hidden rounded-3xl bg-white shadow-pop">
+      <header className="flex items-center justify-between bg-midnight px-5 py-4 text-white">
+        <div><h2 className="text-[16px] font-semibold">Hỗ trợ Take Ownership</h2><p className="mt-0.5 text-[12px] text-mist">{mode === 'human' ? 'Người bán đang hỗ trợ' : 'Tìm thiết bị phù hợp với bạn'}</p></div>
+        <button type="button" onClick={() => setOpen(false)} aria-label="Đóng hỗ trợ" className="rounded-full p-2 hover:bg-white/10"><X className="size-4" /></button>
+      </header>
+      <div ref={log} role="log" aria-live="polite" className="min-h-0 flex-1 overflow-y-auto p-4">
+        {connecting && <p className="text-[14px] text-muted">Đang kết nối…</p>}
+        <ChatMessages messages={messages} />
+      </div>
+      {error && <p role="alert" className="px-4 pb-2 text-[13px] text-raspberry-ink">{error}</p>}
+      <form onSubmit={(e) => { e.preventDefault(); void send() }} className="flex gap-2 p-3">
+        <input value={text} onChange={(e) => setText(e.target.value)} aria-label="Nhập câu hỏi" placeholder="Bạn cần tìm máy gì?" maxLength={1000} disabled={connecting || sending} className="min-w-0 flex-1 rounded-xl bg-canvas px-3 py-3 text-[14px] outline-none focus:ring-2 focus:ring-cerulean" />
+        <button type="submit" disabled={connecting || sending || !sid.current || !text.trim()} className="rounded-xl bg-sea px-4 text-[14px] font-semibold text-midnight disabled:opacity-50">{sending ? 'Đang gửi…' : 'Gửi'}</button>
+      </form>
+    </section>}
+    <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="ml-auto flex items-center gap-2 rounded-full bg-midnight px-5 py-3.5 text-[14px] font-semibold text-white shadow-pop">
+      <Chat className="size-5" />{open ? 'Đóng hỗ trợ' : 'Hỏi trợ lý'}
+    </button>
+  </div>
 }

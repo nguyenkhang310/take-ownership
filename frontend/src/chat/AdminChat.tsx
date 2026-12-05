@@ -1,80 +1,63 @@
-// Temporary admin page for live chat control and the seller assistant (Khang will restyle).
-// Route suggestion: /admin/chat -> <AdminChat />.
-import { useEffect, useState } from 'react'
-import { chatApi, type ChatMessage, type ChatSession } from './chatApi'
-
-const panel = { background: '#fff', borderRadius: 16, padding: 16 } as const
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { Button, Panel } from '../components/ui'
+import { ChatMessages } from './ChatMessages'
+import { chatApi } from './chatApi'
 
 export default function AdminChat() {
-  const [sessions, setSessions] = useState<ChatSession[]>([])
-  const [current, setCurrent] = useState<ChatSession | null>(null)
-  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [selected, setSelected] = useState<string | null>(null)
   const [reply, setReply] = useState('')
   const [question, setQuestion] = useState('')
   const [answer, setAnswer] = useState('')
-
-  const refresh = async (id = current?.id) => {
-    setSessions(await chatApi.sessions())
-    if (id) {
-      const s = await chatApi.poll(id)
-      setCurrent(s.session)
-      setMessages(s.messages)
-    }
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const qc = useQueryClient()
+  const sessions = useQuery({ queryKey: ['chat-sessions'], queryFn: chatApi.sessions, refetchInterval: 3000 })
+  const chat = useQuery({ queryKey: ['admin-chat', selected], queryFn: () => chatApi.adminPoll(selected!), enabled: !!selected, refetchInterval: 3000 })
+  const current = chat.data?.session
+  async function act(task: () => Promise<unknown>) {
+    if (busy) return
+    setBusy(true); setError('')
+    try { await task(); await qc.invalidateQueries({ queryKey: ['chat-sessions'] }); await qc.invalidateQueries({ queryKey: ['admin-chat'] }) }
+    catch (e) { setError((e as Error).message) }
+    finally { setBusy(false) }
   }
-
-  useEffect(() => {
-    refresh().catch(() => {})
-    const t = setInterval(() => refresh().catch(() => {}), 3000)
-    return () => clearInterval(t)
-  }, [current?.id]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const act = (p: Promise<unknown>) => p.then(() => refresh()).catch(() => {})
-
-  return (
-    <div style={{ display: 'grid', gridTemplateColumns: '280px 1fr 320px', gap: 16, padding: 16, background: '#F0F4F5', color: '#073B4C' }}>
-      <div style={panel}>
-        <h3>Cuộc trò chuyện</h3>
-        {sessions.map((s) => (
-          <button key={s.id} onClick={() => setCurrent(s)} style={{ display: 'block', width: '100%', textAlign: 'left', marginBottom: 6, padding: 8, borderRadius: 10, border: 0, background: current?.id === s.id ? '#CDD8DB' : '#F0F4F5' }}>
-            <b>{s.customer_name ?? `Khách ${s.id.slice(0, 5)}`}</b>{' '}
-            {s.needs_human && <span style={{ background: '#EF476F', color: '#fff', borderRadius: 6, padding: '0 6px', fontSize: 12 }}>Cần người bán</span>}{' '}
-            <span style={{ fontSize: 12 }}>{s.mode === 'human' ? 'Người bán' : 'Trợ lý AI'}</span>
-            <div style={{ fontSize: 12, opacity: 0.8 }}>{s.last_message?.text.slice(0, 60)}</div>
-          </button>
-        ))}
-      </div>
-
-      <div style={panel}>
-        {current ? (
-          <>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <h3 style={{ flex: 1 }}>Đang trả lời: {current.mode === 'human' ? 'Người bán' : 'Trợ lý AI'}</h3>
-              <button onClick={() => act(chatApi.setMode(current.id, current.mode === 'human' ? 'ai' : 'human'))}>
-                {current.mode === 'human' ? 'Trả lại cho trợ lý' : 'Tiếp quản'}
-              </button>
-            </div>
-            <div style={{ height: 360, overflowY: 'auto' }}>
-              {messages.map((m) => (
-                <p key={m.id}><b>{m.role === 'customer' ? 'Khách' : m.role === 'seller' ? 'Người bán' : 'Trợ lý'}:</b> {m.text}</p>
-              ))}
-            </div>
-            <form onSubmit={(e) => { e.preventDefault(); if (reply.trim()) act(chatApi.reply(current.id, reply)).then(() => setReply('')) }} style={{ display: 'flex', gap: 6 }}>
-              <input value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Trả lời khách" style={{ flex: 1, padding: 8 }} />
-              <button type="button" onClick={() => chatApi.draft(current.id).then((d) => setReply(d.reply)).catch(() => {})}>Gợi ý trả lời</button>
-              <button type="submit">Gửi</button>
-            </form>
-          </>
-        ) : <p>Chọn một cuộc trò chuyện.</p>}
-      </div>
-
-      <div style={panel}>
-        <h3>Trợ lý người bán</h3>
-        <form onSubmit={(e) => { e.preventDefault(); chatApi.ask(question).then((a) => setAnswer(a.reply)).catch(() => {}) }}>
-          <textarea value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Ví dụ: Máy nào sắp hết hàng" rows={3} style={{ width: '100%' }} />
-          <button type="submit">Hỏi</button>
-        </form>
-        <p style={{ whiteSpace: 'pre-wrap' }}>{answer}</p>
-      </div>
+  return <div>
+    <h1 className="mb-5 text-[26px] font-semibold">Hỗ trợ khách hàng</h1>
+    {(error || sessions.error || chat.error) && <p role="alert" className="mb-4 rounded-xl bg-raspberry-soft p-4 text-raspberry-ink">{error || sessions.error?.message || chat.error?.message}</p>}
+    <div className="grid grid-cols-[220px_minmax(0,1fr)] gap-5">
+      <Panel className="p-4">
+        <h2 className="mb-4 font-semibold">Cuộc trò chuyện</h2>
+        {sessions.isLoading && <p className="text-muted">Đang tải…</p>}
+        {sessions.data?.length === 0 && <p className="text-[14px] text-muted">Chưa có cuộc trò chuyện.</p>}
+        {sessions.data?.map((session) => <button key={session.id} type="button" onClick={() => { setSelected(session.id); setReply(''); setError('') }} className={'mb-2 block w-full rounded-xl p-3 text-left text-[13px] ' + (selected === session.id ? 'bg-sea-soft' : 'bg-canvas hover:bg-rail')}>
+          <b>{session.customer_name ?? 'Khách ' + session.id.slice(0, 5)}</b>
+          {session.needs_human && <span className="mt-1 block font-medium text-raspberry-ink">Cần người bán</span>}
+          <span className="mt-1 block text-muted">{session.mode === 'human' ? 'Người bán' : 'Trợ lý AI'}</span>
+          <span className="mt-1 block truncate">{session.last_message?.text}</span>
+        </button>)}
+      </Panel>
+      <Panel className="p-5">
+        {current ? <>
+          <div className="mb-4 flex items-center justify-between gap-3"><h2 className="font-semibold">{current.mode === 'human' ? 'Người bán đang tiếp quản' : 'Trợ lý đang trả lời'}</h2>
+            <Button size="sm" disabled={busy} onClick={() => void act(() => chatApi.setMode(current.id, current.mode === 'human' ? 'ai' : 'human'))}>{current.mode === 'human' ? 'Trả lại cho trợ lý' : 'Tiếp quản'}</Button>
+          </div>
+          <div className="h-[360px] overflow-y-auto pr-2" role="log"><ChatMessages messages={chat.data?.messages ?? []} /></div>
+          <form onSubmit={(e) => { e.preventDefault(); if (reply.trim()) void act(async () => { await chatApi.reply(current.id, reply); setReply('') }) }} className="mt-4 flex flex-wrap gap-2">
+            <input aria-label="Trả lời khách" value={reply} onChange={(e) => setReply(e.target.value)} maxLength={1000} placeholder="Trả lời khách" className="min-w-0 flex-1 rounded-xl bg-canvas p-3 text-[14px]" />
+            <Button size="sm" variant="secondary" disabled={busy} onClick={() => void act(async () => setReply((await chatApi.draft(current.id)).reply))}>Gợi ý trả lời</Button>
+            <Button type="submit" size="sm" disabled={busy || !reply.trim()}>Gửi</Button>
+          </form>
+        </> : <p className="py-20 text-center text-muted">Chọn một cuộc trò chuyện để hỗ trợ khách.</p>}
+      </Panel>
     </div>
-  )
+    <Panel className="mt-5 p-5">
+      <h2 className="font-semibold">Trợ lý người bán</h2>
+      <form onSubmit={(e) => { e.preventDefault(); if (question.trim()) void act(async () => setAnswer((await chatApi.ask(question)).reply)) }} className="mt-4 flex gap-3">
+        <input value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={1000} aria-label="Câu hỏi cho trợ lý người bán" placeholder="Ví dụ: Máy nào sắp hết hàng" className="min-w-0 flex-1 rounded-xl bg-canvas p-3 text-[14px]" />
+        <Button type="submit" disabled={busy || !question.trim()}>Hỏi</Button>
+      </form>
+      {answer && <p className="mt-4 whitespace-pre-wrap text-[14px] leading-relaxed">{answer}</p>}
+    </Panel>
+  </div>
 }

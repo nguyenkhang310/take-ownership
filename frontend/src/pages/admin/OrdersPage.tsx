@@ -19,7 +19,7 @@ const NEXT: Partial<Record<OrderStatus, { status: OrderStatus; label: string }>>
 }
 
 export function OrdersPage() {
-  const { data: orders = [], isLoading } = useOrders()
+  const { data: orders = [], isLoading, error, refetch } = useOrders()
   const { data: products = [] } = useProducts()
   const [params, setParams] = useSearchParams()
   const raw = params.get('tab') ?? 'all'
@@ -59,11 +59,12 @@ export function OrdersPage() {
 
   const bulkMove = async (list: Order[], status: OrderStatus) => {
     setBulkPending(true)
-    for (const o of list) await api.updateOrderStatus(o.code, status)
-    await qc.invalidateQueries()
-    setBulkPending(false)
-    setSelected(new Set())
-    toast(`Đã cập nhật ${list.length} đơn: ${STATUS_LABEL[status]}`)
+    try {
+      for (const o of list) await api.updateOrderStatus(o.code, status)
+      setSelected(new Set())
+      toast(`Đã cập nhật ${list.length} đơn: ${STATUS_LABEL[status]}`)
+    } catch (e) { toast((e as Error).message, "error") }
+    finally { await qc.invalidateQueries(); setBulkPending(false) }
   }
 
   const imageOf = (id: string) => products.find((p) => p.id === id)?.image ?? null
@@ -73,6 +74,7 @@ export function OrdersPage() {
   return (
     <>
       <PageTitle title="Đơn hàng" />
+      {error && <p role="alert" className="mb-4 rounded-xl bg-raspberry-soft p-4 text-raspberry-ink">{error.message} <button type="button" onClick={() => void refetch()} className="underline">Thử lại</button></p>}
 
       <AdminCard>
         <Tabs<Tab>
