@@ -3,7 +3,7 @@ import type { Product } from '../api/types'
 export type ChatProduct = Product
 export interface ChatMessage { id: number; role: 'customer' | 'assistant' | 'seller'; text: string; products: ChatProduct[]; created_at: string }
 export interface ChatSession { id: string; customer_name: string | null; mode: 'ai' | 'human'; needs_human: boolean; created_at: string; updated_at: string; last_message?: { role: string; text: string } | null }
-export interface ChatState { session: ChatSession; messages: ChatMessage[] }
+export interface ChatState { session: ChatSession; messages: ChatMessage[]; assistant_source?: 'gemini' | 'fallback' | 'human' }
 const post = <T>(url: string, body: unknown = {}) => request<T>(url, { method: 'POST', body: JSON.stringify(body) })
 export const chatApi = {
   start: () => post<ChatState>('/api/chat/sessions'),

@@ -18,7 +18,7 @@ export default defineConfig({
     {
       command: `uv run python -m backend.seed && uv run uvicorn backend.app.main:app --port ${API_PORT}`,
       url: `http://localhost:${API_PORT}/api/health`,
-      env: { TO_DB_PATH: path.join(os.tmpdir(), 'take-ownership-e2e.db') },
+      env: { TO_DB_PATH: path.join(os.tmpdir(), 'take-ownership-e2e.db'), GEMINI_API_KEY: '' },
       reuseExistingServer: false,
     },
     {

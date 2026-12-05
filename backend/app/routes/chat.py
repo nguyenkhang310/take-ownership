@@ -155,7 +155,7 @@ def customer_message(session_id: str, body: MessageIn) -> dict:
             _add_message(conn, session_id, "assistant", answer["reply"], answer["product_ids"], **changes)
 
     with eng.connect() as conn:
-        return {"session": session_dict(_get_session(conn, session_id)), "messages": _messages(conn, session_id, before)}
+        return {"session": session_dict(_get_session(conn, session_id)), "messages": _messages(conn, session_id, before), "assistant_source": answer["source"] if mode == "ai" else "human"}
 
 
 # ------------------------------------------------------------------ seller (admin)

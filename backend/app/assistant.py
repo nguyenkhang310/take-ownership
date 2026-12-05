@@ -63,7 +63,7 @@ def _ask_gemini_json(system: str, prompt: str) -> dict | None:
         data = json.loads(resp.text or "")
         return data if isinstance(data, dict) else None
     except Exception as exc:  # network, quota, bad key, bad JSON: all fall back
-        log.warning("Gemini unavailable, using fallback: %s", exc)
+        log.warning("Gemini unavailable (%s), using fallback", type(exc).__name__)
         return None
 
 
@@ -81,6 +81,8 @@ laptops, phones, tablets and accessories in Vietnam.
 Rules:
 - Answer in the customer's language (usually Vietnamese), in 1 to 4 short sentences.
   Plain business tone, no exclamation marks, no emoji.
+- Use the conversation history: remember the latest requested category, budget, and battery requirements. Ask one useful follow-up when needs are unclear; do not list random products in response to greetings or thanks.
+- Respect category and budget as hard constraints. Never suggest a Parts device for normal daily use unless explicitly requested. Compare only known catalog facts; do not invent benchmarks or promise gaming performance.
 - Recommend ONLY products from the catalog JSON you are given, by their id. Never invent
   products, prices, specs, discounts or stock. Products with stock 0 are sold out: do not
   recommend them to buy.
@@ -131,38 +133,9 @@ def wants_human(text: str) -> bool:
     return any(w in plain for w in HUMAN_WORDS)
 
 
-def match_products(text: str, products: list[dict]) -> list[dict]:
-    """Rank in-stock products by how well they fit the message."""
-    plain = _plain(text)
-    budget = _budget(plain)
-    cats = {c for c, words in CATEGORY_WORDS.items() if any(w in plain for w in words)}
-    words = {w for w in re.findall(r"[a-z0-9]+", plain) if len(w) >= 3}
-
-    scored = []
-    for p in products:
-        if p["stock"] <= 0:
-            continue
-        if budget is not None and p["price"] > budget:
-            continue
-        name = _plain(p["name"])
-        name_hits = sum(1 for w in words if w in name)
-        score = 10 * name_hits
-        if p["category"] in cats:
-            score += 2
-        if "pin" in plain and p["battery"] is not None:
-            score += p["battery"] / 100
-        scored.append((score, p))
-
-    if any(s >= 10 for s, _ in scored):
-        scored = [(s, p) for s, p in scored if s >= 10]  # a device named in the message wins
-    elif any(s > 0 for s, _ in scored):
-        scored = [(s, p) for s, p in scored if s > 0]
-    elif cats:
-        return []  # a category was asked for and nothing in it fits
-    # Otherwise nothing specific matched: show the best devices left (within budget).
-    grade_rank = {"A": 0, "B": 1, "C": 2, "Parts": 3}
-    scored.sort(key=lambda sp: (-sp[0], grade_rank.get(sp[1]["grade"], 9), -(sp[1]["battery"] or 0)))
-    return [p for _, p in scored[:MAX_SUGGESTIONS]]
+def match_products(text: str, products: list[dict], history: list[dict] | None = None) -> list[dict]:
+    from backend.app.recommendations import find_products
+    return find_products(text, products, history)
 
 
 def _describe(p: dict) -> str:
@@ -174,14 +147,20 @@ def _describe(p: dict) -> str:
 
 def customer_reply(message: str, history: list[dict], products: list[dict]) -> dict:
     """Answer a customer: {"reply", "product_ids", "needs_human", "source"}."""
+    from backend.app.recommendations import short_answer
     by_id = {p["id"]: p for p in products}
+    quick = short_answer(message)
+    if quick and not wants_human(message):
+        return {"reply": quick, "product_ids": [], "needs_human": False, "source": "fallback"}
     data = _ask_gemini_json(
         CUSTOMER_SYSTEM,
         f"Catalog:\n{_catalog_for_prompt(products)}\n\nConversation so far:\n{_transcript(history)}\n\n"
         f"Customer: {message}",
     )
     if data and isinstance(data.get("reply"), str) and data["reply"].strip():
-        ids = [i for i in data.get("product_ids") or [] if i in by_id and by_id[i]["stock"] > 0]
+        raw_ids = data.get("product_ids")
+        raw_ids = raw_ids if isinstance(raw_ids, list) else []
+        ids = list(dict.fromkeys(i for i in raw_ids if isinstance(i, str) and i in by_id and by_id[i]["stock"] > 0))
         return {
             "reply": data["reply"].strip(),
             "product_ids": ids[:MAX_SUGGESTIONS],
@@ -196,9 +175,13 @@ def customer_reply(message: str, history: list[dict], products: list[dict]) -> d
             "needs_human": True,
             "source": "fallback",
         }
-    picks = match_products(message, products)
+    picks = match_products(message, products, history)
     if picks:
-        reply = "Shop gợi ý: " + "; ".join(_describe(p) for p in picks) + "."
+        comparing = any(word in _plain(message) for word in ("so sanh", "khac nhau", "chon con nao"))
+        opening = "Các máy bạn có thể đối chiếu: " if comparing else "Với nhu cầu của bạn, shop có "
+        reply = opening + "; ".join(_describe(p) for p in picks) + "."
+        if len(picks) > 1:
+            reply += " Bạn ưu tiên mức giá, ngoại hình hay sức khỏe pin?"
     else:
         reply = "Hiện shop chưa có máy phù hợp với yêu cầu này. Anh chị thử nói rõ loại máy hoặc ngân sách nhé."
     return {"reply": reply, "product_ids": [p["id"] for p in picks], "needs_human": False, "source": "fallback"}
@@ -254,8 +237,9 @@ def draft_seller_reply(history: list[dict], products: list[dict]) -> dict:
         ids = [i for i in data.get("product_ids") or [] if i in by_id]
         return {"reply": data["reply"].strip(), "product_ids": ids[:MAX_SUGGESTIONS], "source": "gemini"}
 
-    last = next((m["text"] for m in reversed(history) if m["role"] == "customer"), "")
-    picks = match_products(last, products) if last else []
+    last_index = next((i for i in range(len(history) - 1, -1, -1) if history[i]["role"] == "customer"), None)
+    last = history[last_index]["text"] if last_index is not None else ""
+    picks = match_products(last, products, history[:last_index]) if last else []
     if picks:
         reply = "Chào anh chị, shop có " + "; ".join(_describe(p) for p in picks) + ". Anh chị muốn xem kỹ máy nào ạ."
     else:
