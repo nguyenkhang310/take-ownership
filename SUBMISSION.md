@@ -28,8 +28,6 @@ http://localhost:5173 after `npm run dev` (API on http://localhost:8000).
 
 ## Not finished
 
-- The frontend pages are being built by the frontend member; at the time of this commit the store and admin pages are not yet on `main`, so the Playwright e2e test (`e2e/place-order.spec.ts`) cannot pass yet.
-- The chat UI in `frontend/src/chat/` is a quick placeholder and is not yet mounted in the app.
 - Order codes come from the order count; two orders placed at the exact same moment could collide (the second one would fail and need a retry).
 
 ## Extra setup steps
