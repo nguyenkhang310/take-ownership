@@ -1,11 +1,14 @@
-"""Reset the database to seed/seed-products.json and delete every order.
+"""Reset the shop to its original sample data and remove all orders."""
 
-Owner: Thạch (BE-1). `npm run seed` runs this module; tests call reset_db().
-"""
+from backend.app.db import engine, metadata, products, seed_products
 
 
 def reset_db() -> None:
-    """Drop all data, recreate the tables and load the sample products."""
+    rows = seed_products()
+    with engine.begin() as conn:
+        metadata.drop_all(conn)
+        metadata.create_all(conn)
+        conn.execute(products.insert(), rows)
 
 
 if __name__ == "__main__":
