@@ -140,3 +140,32 @@ Lỗi khi gọi `POST /api/orders`:
 ```
 
 Sản phẩm hết hàng trong seed: `d03` và `d08`. Phụ kiện có `battery: null`: `d09` và `d10`.
+
+## Frontend: routes và data-testid (test e2e dùng)
+
+Test e2e (`e2e/place-order.spec.ts`) bám theo những cái này. Khang giữ đúng tên. Muốn đổi thì báo lead.
+
+| Route | Trang |
+|---|---|
+| `/` | Home |
+| `/products/:id` | Product |
+| `/cart` | Cart |
+| `/checkout` | Checkout |
+| `/orders/:code` | Confirmation |
+| `/admin/products` | AdminProducts |
+| `/admin/orders` | AdminOrders |
+
+| data-testid | Ở đâu | Là gì |
+|---|---|---|
+| `product-card` | Home | Mỗi thẻ sản phẩm, là link sang `/products/:id` |
+| `cart-count` | Header | Chỉ chứa con số tổng số món |
+| `qty-input` | Product | `<input type="number">` chọn số lượng |
+| `add-to-cart` | Product | Nút thêm vào giỏ |
+| `cart-line` | Cart | Mỗi dòng trong giỏ |
+| `line-qty` | Cart, trong `cart-line` | `<input type="number">` sửa số lượng |
+| `cart-subtotal`, `cart-shipping`, `cart-total` | Cart | Số tiền đã format |
+| `checkout-link` | Cart | Link hoặc nút sang `/checkout` |
+| input `name="name"`, `name="phone"`, `name="email"`, `name="address"` | Checkout | 4 ô thông tin khách |
+| `place-order` | Checkout | Nút đặt hàng |
+| `order-code` | Confirmation | Chỉ chứa mã đơn, ví dụ `TO-0001` |
+| `order-total` | Confirmation | Tổng tiền đã format |
