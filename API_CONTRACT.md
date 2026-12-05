@@ -169,3 +169,26 @@ Test e2e (`e2e/place-order.spec.ts`) bám theo những cái này. Khang giữ đ
 | `place-order` | Checkout | Nút đặt hàng |
 | `order-code` | Confirmation | Chỉ chứa mã đơn, ví dụ `TO-0001` |
 | `order-total` | Confirmation | Tổng tiền đã format |
+
+## Chat và trợ lý AI (Extra tự chọn, lead làm)
+
+Trợ lý dùng Gemini khi có `GEMINI_API_KEY` trong file `.env`. Khi không có key hoặc mất mạng, trợ lý tự chuyển sang gợi ý offline (lọc theo tên máy, loại, ngân sách), nên app vẫn chạy không cần internet. Giao diện tạm nằm ở `frontend/src/chat/`: `ChatWidget` cho khách, `AdminChat` cho người bán.
+
+```ts
+interface ChatMessage { id: number; role: 'customer' | 'assistant' | 'seller'; text: string; products: Product[]; created_at: string }
+interface ChatSession { id: string; customer_name: string | null; mode: 'ai' | 'human'; needs_human: boolean; created_at: string; updated_at: string }
+interface ChatState { session: ChatSession; messages: ChatMessage[] }
+```
+
+| Method | Path | Ghi chú |
+|---|---|---|
+| GET | `/api/chat/status` | `{gemini: boolean}` |
+| POST | `/api/chat/sessions` | Body `{customer_name?}`, trả `201` kèm `ChatState` (có lời chào). Lưu `session.id` ở localStorage |
+| GET | `/api/chat/sessions/{id}?after=<msgId>` | `ChatState`, chỉ gồm tin có id lớn hơn `after`. Khách poll mỗi 3 giây |
+| POST | `/api/chat/sessions/{id}/messages` | Body `{text}` (1..1000 ký tự), trả `ChatState` gồm tin mới (của khách, và trả lời của AI nếu `mode = 'ai'`) |
+| GET | `/api/admin/chat/sessions` | `ChatSession[]` kèm `last_message`, hoạt động gần nhất trước |
+| GET | `/api/admin/chat/sessions/{id}?after=` | Giống endpoint của khách |
+| POST | `/api/admin/chat/sessions/{id}/mode` | Body `{mode: 'human' \| 'ai'}`. `human` nghĩa là người bán tiếp quản, AI im lặng |
+| POST | `/api/admin/chat/sessions/{id}/messages` | Body `{text}`. Người bán trả lời, tự chuyển cuộc chat sang `human` |
+| POST | `/api/admin/chat/sessions/{id}/draft` | `{reply, products, source}`: AI gợi ý câu trả lời cho người bán, không tự gửi |
+| POST | `/api/admin/assistant` | Body `{question}`, trả `{reply, facts, source}`: hỏi về doanh thu, đơn, hàng sắp hết, chat đang chờ |

@@ -7,3 +7,6 @@ dist/
 test-results/
 playwright-report/
 .DS_Store
+
+# Local secrets: never commit
+.env

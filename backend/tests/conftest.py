@@ -7,6 +7,8 @@ from pathlib import Path
 # Must be set before the app (and db.py) is imported.
 _TMP = Path(tempfile.mkdtemp(prefix="take-ownership-test-"))
 os.environ["TO_DB_PATH"] = str(_TMP / "test.db")
+# Tests never call Gemini: the assistant uses its offline fallback.
+os.environ["GEMINI_API_KEY"] = ""
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
