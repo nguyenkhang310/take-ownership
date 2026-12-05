@@ -10,15 +10,15 @@ router = APIRouter()
 
 def _product_dict(row, t) -> dict:
     return {
-        "id": row[t.c.id],
-        "name": row[t.c.name],
-        "category": row[t.c.category],
-        "grade": row[t.c.grade],
-        "battery": row[t.c.battery],
-        "price": row[t.c.price],
-        "stock": row[t.c.stock],
-        "description": row[t.c.description],
-        "image": _image_url(row[t.c.image]),
+        "id": row["id"],
+        "name": row["name"],
+        "category": row["category"],
+        "grade": row["grade"],
+        "battery": row["battery"],
+        "price": row["price"],
+        "stock": row["stock"],
+        "description": row["description"],
+        "image": _image_url(row["image"]),
     }
 
 
@@ -37,7 +37,7 @@ def overview() -> dict:
             sa.select(t_products)
             .where(t_products.c.stock <= 3)
             .order_by(t_products.c.stock, t_products.c.id)
-        ).fetchall()
+        ).mappings().fetchall()
         return {
             "revenue": revenue,
             "order_count": order_count,

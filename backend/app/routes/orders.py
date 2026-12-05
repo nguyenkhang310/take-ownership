@@ -109,38 +109,39 @@ def _load_products(conn, product_ids: list[str]) -> dict:
     t = table("products")
     rows = conn.execute(
         sa.select(t).where(t.c.id.in_(product_ids))
-    ).fetchall()
-    return {row[t.c.id]: row for row in rows}
+    ).mappings().fetchall()
+    return {row["id"]: row for row in rows}
 
 
 def _order_dict(conn, row) -> dict:
-    t_orders, t_lines = table("orders"), table("order_lines")
+    """`row` is a Mapping from .mappings().fetchone()."""
+    t_lines = table("order_lines")
     lines = conn.execute(
-        sa.select(t_lines).where(t_lines.c.order_code == row[t_orders.c.code])
-    ).fetchall()
+        sa.select(t_lines).where(t_lines.c.order_code == row["code"])
+    ).mappings().fetchall()
     return {
-        "code": row[t_orders.c.code],
+        "code": row["code"],
         "customer": {
-            "name": row[t_orders.c.customer_name],
-            "phone": row[t_orders.c.customer_phone],
-            "email": row[t_orders.c.customer_email],
-            "address": row[t_orders.c.customer_address],
+            "name": row["customer_name"],
+            "phone": row["customer_phone"],
+            "email": row["customer_email"],
+            "address": row["customer_address"],
         },
         "lines": [
             {
-                "product_id": line[t_lines.c.product_id],
-                "name": line[t_lines.c.name],
-                "unit_price": line[t_lines.c.unit_price],
-                "quantity": line[t_lines.c.quantity],
-                "line_total": line[t_lines.c.unit_price] * line[t_lines.c.quantity],
+                "product_id": line["product_id"],
+                "name": line["name"],
+                "unit_price": line["unit_price"],
+                "quantity": line["quantity"],
+                "line_total": line["unit_price"] * line["quantity"],
             }
             for line in lines
         ],
-        "subtotal": row[t_orders.c.subtotal],
-        "shipping_fee": row[t_orders.c.shipping_fee],
-        "total": row[t_orders.c.total],
-        "status": row[t_orders.c.status],
-        "created_at": row[t_orders.c.created_at],
+        "subtotal": row["subtotal"],
+        "shipping_fee": row["shipping_fee"],
+        "total": row["total"],
+        "status": row["status"],
+        "created_at": row["created_at"],
     }
 
 
@@ -148,7 +149,7 @@ def _fetch_order(conn, code: str):
     t_orders = table("orders")
     row = conn.execute(
         sa.select(t_orders).where(t_orders.c.code == code)
-    ).fetchone()
+    ).mappings().fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng")
     return t_orders, row
@@ -171,17 +172,17 @@ def _check_items(conn, items: list[CartItemIn]):
                 status_code=404, detail=f"Không tìm thấy sản phẩm {item.product_id}"
             )
         err = stock_error(
-            row[t.c.name], item.quantity, row[t.c.stock]
+            row["name"], item.quantity, row["stock"]
         )
         if err:
             raise HTTPException(status_code=409, detail=err)
         priced.append({
             "product_id": item.product_id,
-            "name": row[t.c.name],
-            "image": _image_url(row[t.c.image]),
-            "unit_price": row[t.c.price],
+            "name": row["name"],
+            "image": _image_url(row["image"]),
+            "unit_price": row["price"],
             "quantity": item.quantity,
-            "stock": row[t.c.stock],
+            "stock": row["stock"],
         })
     return priced
 
@@ -204,7 +205,6 @@ def quote(body: dict) -> dict:
     ]
     ids = [it["product_id"] for it in clean if it["product_id"]]
     with get_engine().connect() as conn:
-        t = table("products")
         found = _load_products(conn, ids)
         priced, missing = [], []
         for it in clean:
@@ -215,11 +215,11 @@ def quote(body: dict) -> dict:
                 continue
             priced.append({
                 "product_id": it["product_id"],
-                "name": row[t.c.name],
-                "image": _image_url(row[t.c.image]),
-                "unit_price": row[t.c.price],
+                "name": row["name"],
+                "image": _image_url(row["image"]),
+                "unit_price": row["price"],
                 "quantity": it["quantity"],
-                "stock": row[t.c.stock],
+                "stock": row["stock"],
             })
     result = compute_quote(priced)
     result["missing"] = missing
@@ -269,7 +269,7 @@ def create_order(body: OrderIn) -> dict:
 
         row = conn.execute(
             sa.select(t_orders).where(t_orders.c.code == code)
-        ).fetchone()
+        ).mappings().fetchone()
         return _order_dict(conn, row)
 
 
@@ -281,7 +281,7 @@ def list_orders(phone: str | None = None) -> list:
         if phone:
             stmt = stmt.where(t_orders.c.customer_phone == phone)
         stmt = stmt.order_by(t_orders.c.created_at.desc(), t_orders.c.code.desc())
-        rows = conn.execute(stmt).fetchall()
+        rows = conn.execute(stmt).mappings().fetchall()
         return [_order_dict(conn, row) for row in rows]
 
 
@@ -298,19 +298,19 @@ def update_status(code: str, body: StatusIn) -> dict:
 
     with get_engine().begin() as conn:
         _, row = _fetch_order(conn, code)
-        if row[t_orders.c.status] == "Cancelled":
+        if row["status"] == "Cancelled":
             raise HTTPException(status_code=409, detail="Đơn hàng đã bị huỷ")
 
-        if body.status == "Cancelled" and row[t_orders.c.status] != "Cancelled":
+        if body.status == "Cancelled" and row["status"] != "Cancelled":
             # Give every line back to the shelf (products still existing only).
             lines = conn.execute(
                 sa.select(t_lines).where(t_lines.c.order_code == code)
-            ).fetchall()
+            ).mappings().fetchall()
             for line in lines:
                 conn.execute(
                     sa.update(t_products)
-                    .where(t_products.c.id == line[t_lines.c.product_id])
-                    .values(stock=t_products.c.stock + line[t_lines.c.quantity])
+                    .where(t_products.c.id == line["product_id"])
+                    .values(stock=t_products.c.stock + line["quantity"])
                 )
 
         conn.execute(
@@ -320,5 +320,5 @@ def update_status(code: str, body: StatusIn) -> dict:
         )
         row = conn.execute(
             sa.select(t_orders).where(t_orders.c.code == code)
-        ).fetchone()
+        ).mappings().fetchone()
         return _order_dict(conn, row)
